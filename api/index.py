@@ -1,11 +1,13 @@
 from fastapi import Depends, FastAPI, HTTPException  # type: ignore
 from fastapi.middleware.cors import CORSMiddleware  # type: ignore
 from fastapi.responses import StreamingResponse  # type: ignore
+from fastapi.staticfiles import StaticFiles  # type: ignore
 from fastapi_clerk_auth import ClerkConfig, ClerkHTTPBearer, HTTPAuthorizationCredentials  # type: ignore
 from openai import APIError, APITimeoutError, OpenAI  # type: ignore
 from pydantic import BaseModel  # type: ignore
 from dotenv import load_dotenv  # type: ignore
 import os
+from pathlib import Path
 
 load_dotenv()
 
@@ -47,6 +49,7 @@ Notas:
 
 
 @app.post("/api")
+@app.post("/api/consultation")
 def consultation_summary(
     visit: Visit,
     creds: HTTPAuthorizationCredentials = Depends(clerk_guard),
@@ -114,3 +117,8 @@ def consultation_summary(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+static_dir = Path(__file__).resolve().parent.parent / "out"
+if static_dir.exists():
+    app.mount("/", StaticFiles(directory=static_dir, html=True), name="static")

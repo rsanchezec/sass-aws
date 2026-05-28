@@ -8,6 +8,8 @@ import ReactMarkdown from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 
+const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/consultation';
+
 function ConsultationForm() {
     const { getToken } = useAuth();
     const [patientName, setPatientName] = useState('');
@@ -30,9 +32,10 @@ function ConsultationForm() {
 
         const controller = new AbortController();
         let buffer = '';
+        let handledHttpError = false;
 
         try {
-            await fetchEventSource('/api', {
+            await fetchEventSource(apiUrl, {
                 method: 'POST',
                 signal: controller.signal,
                 headers: {
@@ -44,6 +47,23 @@ function ConsultationForm() {
                     date_of_visit: visitDate?.toISOString().slice(0, 10),
                     notes,
                 }),
+                async onopen(response) {
+                    if (response.ok) {
+                        return;
+                    }
+
+                    handledHttpError = true;
+                    controller.abort();
+                    setLoading(false);
+
+                    if (response.status === 401 || response.status === 403) {
+                        setOutput('No autorizado. Revisa que CLERK_JWKS_URL corresponda al mismo proyecto de Clerk usado por NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY.');
+                    } else {
+                        setOutput(`Error del servidor (${response.status}). Revisa los logs del backend.`);
+                    }
+
+                    throw new Error(`API responded with ${response.status}`);
+                },
                 onmessage(message) {
                     if (message.event === 'done') {
                         controller.abort();
@@ -66,13 +86,18 @@ function ConsultationForm() {
                 },
                 onerror(error) {
                     console.error('SSE error:', error);
+                    if (handledHttpError) {
+                        throw error;
+                    }
+
                     controller.abort();
                     setOutput('Error de conexion. Intenta de nuevo.');
                     setLoading(false);
+                    throw error;
                 },
             });
         } catch (error) {
-            if (!controller.signal.aborted) {
+            if (!controller.signal.aborted && !handledHttpError) {
                 console.error('Request error:', error);
                 setOutput('Error de conexion. Intenta de nuevo.');
                 setLoading(false);
